@@ -3314,3 +3314,11 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
 .cohorte-phrase:empty { display: none; }
 .cohorte-phrase strong { color: var(--primary-light); }
 .cohorte-table { margin-top: 1rem; }
+
+/* `.percentile-table` est dimensionnée pour CINQ colonnes (36/18/18/18/10 %).
+   Ce tableau-ci n'en a que trois : sans redéfinition, 28 % de largeur restaient
+   non attribués et `table-layout: fixed` les répartissait de son côté, d'où des
+   en-têtes à droite au-dessus de valeurs calées à gauche. */
+.cohorte-chiffres th:nth-child(1) { width: 34%; text-align: left; }
+.cohorte-chiffres th:nth-child(2),
+.cohorte-chiffres th:nth-child(3) { width: 33%; text-align: right; }

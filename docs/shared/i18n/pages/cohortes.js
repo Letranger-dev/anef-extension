@@ -12,6 +12,7 @@
   if (!window.ANEF || !ANEF.i18n) { return; }
 
   ANEF.i18n.register('fr', {
+    'cohortes.table_title': 'Le détail chiffré',
     'cohortes.after_weeks': { one: '{n} semaine', other: '{n} semaines' },
     'cohortes.axis_weeks': 'Semaines depuis l’étape de départ',
     'cohortes.phrase_entretien_all': 'À ce jour, toutes préfectures confondues, les dossiers traités sont surtout ceux dont l’entretien a eu lieu <strong>{intervalle}</strong> ({n} dossiers suivis à cette étape).',
@@ -52,6 +53,7 @@
   });
 
   ANEF.i18n.register('en', {
+    'cohortes.table_title': 'The figures',
     'cohortes.after_weeks': { one: '{n} week', other: '{n} weeks' },
     'cohortes.axis_weeks': 'Weeks since the starting step',
     'cohortes.phrase_entretien_all': 'As of today, across all prefectures, the dossiers being worked through were mainly interviewed <strong>{intervalle}</strong> ({n} dossiers tracked at this step).',
@@ -92,6 +94,7 @@
   });
 
   ANEF.i18n.register('es', {
+    'cohortes.table_title': 'El detalle en cifras',
     'cohortes.after_weeks': { one: '{n} semana', other: '{n} semanas' },
     'cohortes.axis_weeks': 'Semanas desde la etapa de partida',
     'cohortes.phrase_entretien_all': 'A día de hoy, en el conjunto de las prefecturas, los expedientes en trámite son sobre todo los entrevistados <strong>{intervalle}</strong> ({n} expedientes seguidos en esta etapa).',
@@ -132,6 +135,7 @@
   });
 
   ANEF.i18n.register('ar', {
+    'cohortes.table_title': 'التفاصيل الرقمية',
     'cohortes.after_weeks': { one: 'أسبوع واحد', other: '{n} أسابيع' },
     'cohortes.axis_weeks': 'الأسابيع منذ مرحلة الانطلاق',
     'cohortes.phrase_entretien_all': 'حتى اليوم، على مستوى جميع المحافظات، الملفات قيد المعالجة هي أساسًا تلك التي جرت مقابلتها <strong>{intervalle}</strong> ({n} ملفًا متابَعًا في هذه المرحلة).',
@@ -172,6 +176,7 @@
   });
 
   ANEF.i18n.register('zh', {
+    'cohortes.table_title': '数据明细',
     'cohortes.after_weeks': { one: '{n} 周', other: '{n} 周' },
     'cohortes.axis_weeks': '距起始阶段的周数',
     'cohortes.phrase_entretien_all': '截至今日，全部省份合计，正在处理的档案主要是面谈时间为 <strong>{intervalle}</strong> 的档案（该阶段已跟踪 {n} 份档案）。',

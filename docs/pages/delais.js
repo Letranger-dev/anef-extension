@@ -403,6 +403,16 @@
     return getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
   }
 
+  /** Un pourcentage à une décimale, dans la langue courante : « 0,2 % » en
+   *  français, « 0.2% » en anglais. Sans cela le séparateur décimal restait
+   *  anglais partout. */
+  function nombre(v) {
+    var n = Number(v);
+    if (isNaN(n)) return '—';
+    return n.toLocaleString(ANEF.i18n.locale(), { maximumFractionDigits: 1 });
+  }
+  function pourcent(v) { return nombre(v) + ' %'; }
+
   /** '2026-04' → 'avr. 2026', dans la langue courante. */
   function moisLisible(mois) {
     if (!mois) return '';
@@ -635,7 +645,7 @@
       },
       label: function(item) {
         return ANEF.t('cohortes.tooltip_passed', {
-          pct: item.raw.y,
+          pct: nombre(item.raw.y),   // le « % » est déjà dans la traduction
           n: (res.courbe[item.dataIndex] || {}).aRisque
         });
       }
@@ -666,10 +676,13 @@
       return;
     }
     var cleDuree = res.pasJours === 7 ? 'cohortes.after_weeks' : 'cohortes.after_months';
+    // `num` aligne à droite et met les chiffres en chasse fixe : c'est la
+    // convention du tableau de percentiles juste au-dessus, et sans elle les
+    // valeurs se calaient à gauche sous des en-têtes alignés à droite.
     tbody.innerHTML = res.courbe.map(function(p) {
       return '<tr><td>' + U.escapeHtml(ANEF.tn(cleDuree, p.pas)) + '</td>'
-           + '<td>' + p.passes + ' %</td>'
-           + '<td>' + p.aRisque + '</td></tr>';
+           + '<td class="num">' + pourcent(p.passes) + '</td>'
+           + '<td class="num">' + p.aRisque + '</td></tr>';
     }).join('');
   }
 
