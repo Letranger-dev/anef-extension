@@ -871,13 +871,31 @@ html { scroll-behavior: smooth; }
   gap: 0.75rem;
 }
 .chart-details summary::-webkit-details-marker { display: none; }
+/* Triangle DESSINÉ, pas un caractère. U+25B6 possède une variante émoji et
+   Windows la choisissait : le chevron apparaissait en carré bleu sur tous les
+   volets du site. Même famille que le drapeau retiré en v2.6.2. Des bordures
+   ne dépendent d'aucune police, donc ni émoji ni tofu possible.
+   U+25B2 / U+25BC (tri des tableaux, plus bas) n'ont pas de variante émoji et
+   restent des caractères. */
 .chart-details summary::before {
-  content: '\25B6';
-  font-size: 0.7rem;
+  content: '';
+  width: 0;
+  height: 0;
+  flex: 0 0 auto;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
   color: var(--text-dim);
   transition: transform 0.2s;
 }
 .chart-details[open] summary::before { transform: rotate(90deg); }
+
+/* En écriture droite-à-gauche le chevron fermé pointe vers la gauche. */
+[dir="rtl"] .chart-details summary::before {
+  border-left: 0;
+  border-right: 5px solid currentColor;
+}
+[dir="rtl"] .chart-details[open] summary::before { transform: rotate(-90deg); }
 .chart-details .inline-heading {
   font-size: inherit;
   margin: 0;
