@@ -895,9 +895,238 @@
     return Object.keys(set).sort();
   }
 
+  // ─── Cohortes et survie : d'une étape de base à une étape cible ─────────
+  //
+  // Deux questions que la page sépare volontairement, parce qu'elles n'ont pas
+  // la même solidité :
+  //
+  //   « Quel mois cette préfecture traite-t-elle en ce moment ? »
+  //     On regarde les dossiers ACTUELLEMENT à l'étape cible et le mois de leur
+  //     étape de base. Rien n'est extrapolé, c'est une description du présent.
+  //     Une seule précaution : un dossier dont le propriétaire n'actualise plus
+  //     depuis des mois ne prouve rien sur l'état d'aujourd'hui, donc il sort de
+  //     cette vue au-delà de `fraisJours`.
+  //
+  //   « Combien de temps cela prend-il ? »
+  //     Ne moyenner que les dossiers DÉJÀ sortis de l'étape est un piège : ce
+  //     sont les plus rapides. Relevé sur l'étape 9.1 au 01/12/2026 — 715
+  //     dossiers en sont sortis (médiane 245 j) contre 1 274 encore sur place,
+  //     qui attendent déjà 280 j en médiane ; 61 % d'entre eux ont dépassé les
+  //     245 j. Publier « 245 jours » dirait à 781 personnes qu'elles sont en
+  //     retard alors qu'elles sont dans la norme.
+  //     D'où l'estimateur de Kaplan-Meier : les dossiers encore en attente
+  //     contribuent jusqu'à la date où on les a vus pour la dernière fois
+  //     (observations censurées à droite), au lieu d'être jetés.
+
+  /** Rang d'un instantané : le dictionnaire fait foi, l'étape sert de repli. */
+  function _rangDe(s) {
+    var info = ANEF.constants.STATUTS[String(s.statut || '').toLowerCase()];
+    return info ? info.rang : (Number(s.etape) || 0) * 100;
+  }
+
+  function _premiereValeur(snaps, champ) {
+    for (var i = 0; i < snaps.length; i++) if (snaps[i][champ]) return snaps[i][champ];
+    return null;
+  }
+
+  /**
+   * @param {Map} grouped            sortie de groupByDossier
+   * @param {Array} summaries        sortie de computeDossierSummaries (préfecture + lastChecked)
+   * @param {Object} opts
+   *   base        'entretien' (défaut) ou 'depot' — les deux seules dates fiables :
+   *               `date_entretien` et `date_depot` viennent de l'API ANEF, elles ne
+   *               dépendent pas de la date d'installation de l'extension.
+   *   cibleRang   rang de l'étape cible (ex. 901 pour 9.1)
+   *   prefecture  nom normalisé, ou null pour toutes
+   *   seuil       effectif minimal sous lequel on n'affiche rien (défaut 10)
+   *   fraisJours  ancienneté maximale d'une vérification pour la vue « en cours »
+   *   minARisque  effectif en dessous duquel la courbe s'arrête (défaut 5)
+   *   maintenant  injectable pour les tests
+   */
+  function computeCohortes(grouped, summaries, opts) {
+    opts = opts || {};
+    var champBase = opts.base === 'depot' ? 'date_depot' : 'date_entretien';
+    var cibleRang = Number(opts.cibleRang) || 0;
+    var prefecture = opts.prefecture || null;
+    var seuil = opts.seuil === undefined ? 10 : opts.seuil;
+    var fraisJours = opts.fraisJours === undefined ? 90 : opts.fraisJours;
+    var minARisque = opts.minARisque === undefined ? 5 : opts.minARisque;
+    var maintenant = opts.maintenant ? new Date(opts.maintenant).getTime() : Date.now();
+    var limiteFraicheur = maintenant - fraisJours * 86400000;
+
+    var meta = {};
+    for (var i = 0; i < summaries.length; i++) meta[summaries[i].fullHash] = summaries[i];
+
+    var enCoursParMois = {};
+    var totalEnCours = 0, ecartesInactifs = 0;
+    var obs = [];
+
+    grouped.forEach(function(snaps, cle) {
+      var resume = meta[cle];
+      if (prefecture && (!resume || resume.prefecture !== prefecture)) return;
+
+      var dateBase = _premiereValeur(snaps, champBase);
+      if (!dateBase) return;
+
+      // Arrivée à l'étape cible, puis première étape strictement postérieure.
+      // Deux passes : la sortie doit être cherchée APRÈS l'entrée, sinon un
+      // retour en arrière dans l'historique la daterait avant son propre début.
+      var entree = null;
+      for (var j = 0; j < snaps.length; j++) {
+        if (!snaps[j].date_statut || _rangDe(snaps[j]) !== cibleRang) continue;
+        if (!entree || snaps[j].date_statut < entree) entree = snaps[j].date_statut;
+      }
+      if (!entree) return;
+
+      var sortie = null;
+      for (var k = 0; k < snaps.length; k++) {
+        if (!snaps[k].date_statut || _rangDe(snaps[k]) <= cibleRang) continue;
+        if (snaps[k].date_statut < entree) continue;
+        if (!sortie || snaps[k].date_statut < sortie) sortie = snaps[k].date_statut;
+      }
+
+      // `daysDiff` ramène tout écart négatif à 0 : l'ordre se vérifie sur les
+      // chaînes de dates, jamais sur le signe de la différence.
+      if (dateBase > entree) return;   // base postérieure à l'étape : incohérent
+
+      if (sortie) {
+        obs.push({ t: ANEF.utils.daysDiff(dateBase, sortie), evenement: true });
+        return;
+      }
+
+      // Encore à l'étape cible : observation censurée à la DERNIÈRE FOIS qu'on
+      // a vu le dossier — jamais à aujourd'hui. Son propriétaire a pu cesser
+      // d'actualiser il y a des mois, et compter ce silence comme de l'attente
+      // observée gonflerait la courbe.
+      var vu = resume && resume.lastChecked ? String(resume.lastChecked).slice(0, 10) : null;
+      var tEntree = ANEF.utils.daysDiff(dateBase, entree);
+      var tCensure = vu ? ANEF.utils.daysDiff(dateBase, vu) : tEntree;
+      obs.push({ t: Math.max(tCensure, tEntree), evenement: false });
+
+      if (vu && new Date(vu).getTime() >= limiteFraicheur) {
+        var mois = String(dateBase).slice(0, 7);
+        enCoursParMois[mois] = (enCoursParMois[mois] || 0) + 1;
+        totalEnCours++;
+      } else {
+        ecartesInactifs++;
+      }
+    });
+
+    // ── Kaplan-Meier ──
+    obs.sort(function(a, b) { return a.t - b.t; });
+    var courbe = [{ jours: 0, survie: 1 }];
+    var aRisque = obs.length, S = 1, p = 0, nEvenements = 0;
+    while (p < obs.length) {
+      var t = obs[p].t, d = 0, c = 0;
+      while (p < obs.length && obs[p].t === t) { if (obs[p].evenement) d++; else c++; p++; }
+      if (d > 0 && aRisque > 0) {
+        S *= (1 - d / aRisque);
+        courbe.push({ jours: t, survie: S });
+        nEvenements += d;
+      }
+      aRisque -= (d + c);
+    }
+
+    function survieA(t) {
+      var s = 1;
+      for (var i2 = 0; i2 < courbe.length; i2++) {
+        if (courbe[i2].jours <= t) s = courbe[i2].survie; else break;
+      }
+      return s;
+    }
+    // Pas d'échantillonnage choisi sur l'amplitude réelle : les étapes rapides
+    // (7.1, 7.2, 8.3 — médianes de 26 à 39 jours) ne donnaient qu'un ou deux
+    // points sur une grille mensuelle, soit une courbe illisible.
+    var maxT = obs.length ? obs[obs.length - 1].t : 0;
+    var pasJours = maxT <= 180 ? 7 : 30;
+
+    // Tronqué dès qu'il reste moins de `minARisque` dossiers : au-delà, un seul
+    // départ ferait bondir la courbe de plusieurs dizaines de points.
+    // `obs` étant trié, l'effectif restant se lit avec un simple curseur.
+    var points = [];
+    var curseur = 0;
+    for (var m = 0; m * pasJours <= maxT; m++) {
+      var tm = m * pasJours;
+      while (curseur < obs.length && obs[curseur].t < tm) curseur++;
+      var risque = obs.length - curseur;
+      if (m > 0 && risque < minARisque) break;
+      points.push({ pas: m, jours: tm, passes: Math.round((1 - survieA(tm)) * 1000) / 10, aRisque: risque });
+    }
+    // La grille s'arrête sur un multiple du pas, qui peut tomber jusqu'à un pas
+    // avant la fin réelle de la zone fiable. `obs` étant trié, cette fin est
+    // exactement la minARisque-ième plus grande observation. On prolonge la
+    // courbe jusque-là : sans cela, une médiane parfaitement fondée tombant
+    // dans ce reliquat était rejetée (10 des 157 combinaisons mesurées).
+    var horizon = obs.length >= minARisque ? obs[obs.length - minARisque].t : -1;
+    var plafond = points.length ? points[points.length - 1].jours : -1;
+    if (horizon > plafond && horizon <= maxT) {
+      var reste = 0;
+      while (reste < obs.length && obs[reste].t < horizon) reste++;
+      points.push({
+        pas: Math.round(horizon / pasJours * 10) / 10,
+        jours: horizon,
+        passes: Math.round((1 - survieA(horizon)) * 1000) / 10,
+        aRisque: obs.length - reste
+      });
+      plafond = horizon;
+    }
+
+    /**
+     * Plus petit délai où la part déjà passée atteint `part`, à condition que
+     * la courbe aille jusque-là.
+     *
+     * Sans ce garde-fou, une médiane pouvait tenir à un seul départ parmi deux
+     * dossiers restants : le chiffre paraissait précis et ne valait rien.
+     * Mesuré avant correctif — 43 des 157 combinaisons exploitables annonçaient
+     * un quantile au-delà de la zone que la courbe juge fiable. On ne publie
+     * donc qu'un délai que le graphique montre effectivement.
+     */
+    function quantile(part) {
+      var cible = 1 - part;
+      for (var i4 = 0; i4 < courbe.length; i4++) {
+        if (courbe[i4].survie <= cible + 1e-9) {
+          return courbe[i4].jours <= plafond ? courbe[i4].jours : null;
+        }
+      }
+      return null;   // jamais atteint sur la période observée
+    }
+
+    // Intervalle central des cohortes encore en cours (la phrase « traite
+    // actuellement les entretiens de … à … »).
+    var moisTries = Object.keys(enCoursParMois).sort();
+    var basMois = null, hautMois = null, cumul = 0;
+    for (var q = 0; q < moisTries.length; q++) {
+      cumul += enCoursParMois[moisTries[q]];
+      if (basMois === null && cumul >= totalEnCours * 0.25) basMois = moisTries[q];
+      if (hautMois === null && cumul >= totalEnCours * 0.75) hautMois = moisTries[q];
+    }
+
+    return {
+      base: opts.base === 'depot' ? 'depot' : 'entretien',
+      cibleRang: cibleRang,
+      prefecture: prefecture,
+      enCours: moisTries.map(function(mo) { return { mois: mo, n: enCoursParMois[mo] }; }),
+      totalEnCours: totalEnCours,
+      ecartesInactifs: ecartesInactifs,
+      moisBas: basMois,
+      moisHaut: hautMois,
+      courbe: points,
+      pasJours: pasJours,
+      total: obs.length,
+      nEvenements: nEvenements,
+      nCensures: obs.length - nEvenements,
+      mediane: quantile(0.5),
+      q25: quantile(0.25),
+      q75: quantile(0.75),
+      suffisantCourbe: obs.length >= seuil && nEvenements > 0,
+      suffisantEnCours: totalEnCours >= seuil
+    };
+  }
+
   ANEF.data = {
     loadData: loadData,
     groupByDossier: groupByDossier,
+    computeCohortes: computeCohortes,
     computeDossierSummaries: computeDossierSummaries,
     computePhaseDistribution: computePhaseDistribution,
     computeDurationByStep: computeDurationByStep,

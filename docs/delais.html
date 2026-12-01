@@ -181,6 +181,81 @@
       </div>
     </div>
 
+    <!-- Cohortes : d'une étape de base à une étape cible -->
+    <div class="section" id="cohortes-section">
+      <h2 data-i18n="cohortes.title">Cohortes entre deux &eacute;tapes</h2>
+      <p class="section-subtitle" data-i18n-html="cohortes.subtitle">Quels mois une pr&eacute;fecture traite en ce moment, et combien de temps l'&eacute;tape prend r&eacute;ellement. Cette section utilise <strong>tous</strong> les dossiers, y compris ceux d&eacute;j&agrave; naturalis&eacute;s, et ignore les filtres ci-dessus.</p>
+
+      <div class="estimator">
+        <div class="estimator-form">
+          <div class="estimator-field">
+            <label for="cohorte-base" data-i18n="cohortes.base_label">&Eacute;tape de d&eacute;part</label>
+            <select id="cohorte-base">
+              <option value="entretien" data-i18n="cohortes.base_entretien">Entretien en pr&eacute;fecture</option>
+              <option value="depot" data-i18n="cohortes.base_depot">D&eacute;p&ocirc;t du dossier</option>
+            </select>
+          </div>
+          <div class="estimator-field">
+            <label for="cohorte-cible" data-i18n="cohortes.target_label">&Eacute;tape cible</label>
+            <select id="cohorte-cible"></select>
+          </div>
+          <div class="estimator-field">
+            <label for="cohorte-prefecture" data-i18n="cohortes.prefecture_label">Pr&eacute;fecture</label>
+            <select id="cohorte-prefecture"></select>
+          </div>
+        </div>
+      </div>
+
+      <!-- A — Quelles cohortes sont traitées en ce moment -->
+      <h3 class="cohorte-h3" data-i18n="cohortes.current_title">Quelles cohortes sont trait&eacute;es en ce moment</h3>
+      <p class="section-subtitle" data-i18n="cohortes.current_subtitle">Dossiers actuellement &agrave; cette &eacute;tape, par mois de l'&eacute;tape de d&eacute;part. Les dossiers dont le suivi s'est arr&ecirc;t&eacute; il y a plus de 90 jours sont exclus : leur &eacute;tat n'est plus observ&eacute;.</p>
+      <p class="cohorte-phrase" id="cohorte-phrase"></p>
+      <div class="chart-container" style="min-height:280px">
+        <canvas id="cohorte-chart"></canvas>
+        <p class="no-data" id="cohorte-no-data" style="display:none" data-i18n="cohortes.not_enough">Pas assez de dossiers pour cette s&eacute;lection.</p>
+      </div>
+
+      <!-- B — Combien de temps l'étape prend -->
+      <h3 class="cohorte-h3" data-i18n="cohortes.duration_title">Combien de temps cette &eacute;tape prend</h3>
+      <p class="section-subtitle" data-i18n="cohortes.duration_subtitle">D&eacute;lai entre l'&eacute;tape de d&eacute;part et le passage &agrave; l'&eacute;tape suivant la cible.</p>
+      <div class="estimator-result" id="cohorte-stats">
+        <div class="estimate-card">
+          <div class="estimate-label" data-i18n="cohortes.q25">Les plus rapides</div>
+          <div class="estimate-value" style="color:var(--green)" id="cohorte-q25">&mdash;</div>
+          <div class="estimate-sub" data-i18n="cohortes.q25_sub">1 dossier sur 4 est pass&eacute;</div>
+        </div>
+        <div class="estimate-card">
+          <div class="estimate-label" data-i18n="cohortes.median">Moiti&eacute; des dossiers</div>
+          <div class="estimate-value" style="color:var(--primary-light)" id="cohorte-median">&mdash;</div>
+          <div class="estimate-sub" data-i18n="cohortes.median_sub">1 dossier sur 2 est pass&eacute;</div>
+        </div>
+        <div class="estimate-card">
+          <div class="estimate-label" data-i18n="cohortes.q75">Les plus lents</div>
+          <div class="estimate-value" style="color:var(--orange)" id="cohorte-q75">&mdash;</div>
+          <div class="estimate-sub" data-i18n="cohortes.q75_sub">3 dossiers sur 4 sont pass&eacute;s</div>
+        </div>
+      </div>
+      <div class="chart-container" style="min-height:300px">
+        <canvas id="survie-chart"></canvas>
+        <p class="no-data" id="survie-no-data" style="display:none" data-i18n="cohortes.not_enough">Pas assez de dossiers pour cette s&eacute;lection.</p>
+      </div>
+      <p class="section-subtitle" style="font-size:0.75rem;margin-top:0.75rem;color:var(--text-dim)" id="cohorte-censure"></p>
+
+      <details class="chart-details cohorte-table">
+        <summary>
+          <span class="details-hint" data-i18n="cohortes.table_toggle">Voir les chiffres</span>
+        </summary>
+        <div class="table-container" style="margin-top:0.75rem">
+          <table class="percentile-table">
+            <thead>
+              <tr><th data-i18n="cohortes.th_month">Mois</th><th data-i18n="cohortes.th_passed">D&eacute;j&agrave; pass&eacute;s</th><th data-i18n="cohortes.th_atrisk">Encore suivis</th></tr>
+            </thead>
+            <tbody id="cohorte-tbody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
     <!-- Duration bar chart (collapsible) -->
     <div class="section">
       <details id="barchart-details" class="chart-details" open>
@@ -229,6 +304,7 @@
   <script src="shared/i18n/ar.js"></script>
   <script src="shared/i18n/zh.js"></script>
   <script src="shared/i18n/pages/delais.js"></script>
+  <script src="shared/i18n/pages/cohortes.js"></script>
   <script src="shared/constants.js"></script>
   <script src="shared/utils.js"></script>
   <script src="shared/stats-math.js"></script>

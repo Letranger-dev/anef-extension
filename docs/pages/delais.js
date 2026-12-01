@@ -41,7 +41,11 @@
       var prefectures = D.getUniquePrefectures(state.summaries);
       initFilters(prefectures);
       initEstimator(prefectures);
+      initCohortes(prefectures);
       renderAll();
+      // Isolé comme la prévision : une erreur dans cette section ne doit pas
+      // emporter l'estimateur et les tableaux, qui sont le cœur de la page.
+      try { renderCohortes(); } catch (e) { console.warn('[Délais] cohortes indisponibles:', e); }
 
       // Lazy-render bar chart when details is opened
       var details = document.getElementById('barchart-details');
@@ -381,6 +385,292 @@
       return C.formatSubStep(d.rang) + ' ' + STEP9_SHORT[d.statut];
     }
     return d.etape + '. ' + (C.PHASE_SHORT[d.etape] || d.phase);
+  }
+
+  // ─── Cohortes : d'une étape de base à une étape cible ────
+  //
+  // Section volontairement INDÉPENDANTE des filtres du haut de page : ceux-ci
+  // écartent les dossiers terminés, alors qu'ici les dossiers déjà naturalisés
+  // sont la seule source d'historique complet. Elle a donc son propre
+  // sélecteur de préfecture.
+
+  var cohorteBase = 'entretien';
+  var cohorteCible = 901;
+  var cohortePrefecture = '';
+  var _moisFmt = null;
+
+  function cssVarLocal(nom) {
+    return getComputedStyle(document.documentElement).getPropertyValue(nom).trim();
+  }
+
+  /** '2026-04' → 'avr. 2026', dans la langue courante. */
+  function moisLisible(mois) {
+    if (!mois) return '';
+    if (!_moisFmt) _moisFmt = new Intl.DateTimeFormat(ANEF.i18n.locale(), { month: 'short', year: 'numeric' });
+    var d = new Date(mois + '-01T00:00:00');
+    return isNaN(d) ? mois : _moisFmt.format(d);
+  }
+
+  /** Étapes cibles proposées : celles réellement présentes dans les données,
+   *  POSTÉRIEURES à l'étape de base, et hors issues terminales — rien ne suit
+   *  un décret publié ou un refus, la notion de « sortie » n'y a pas de sens.
+   *  Sans le plancher, choisir « entretien → étape 4 » renverrait une section
+   *  vide : l'entretien est l'étape 7, aucun dossier n'a l'un avant l'autre. */
+  function ciblesPossibles(base) {
+    var plancher = base === 'depot' ? 0 : 700;
+    var compte = {};
+    state.grouped.forEach(function(snaps) {
+      for (var i = 0; i < snaps.length; i++) {
+        var info = C.STATUTS[String(snaps[i].statut || '').toLowerCase()];
+        var rang = info ? info.rang : (Number(snaps[i].etape) || 0) * 100;
+        if (rang <= plancher || rang >= 1200) continue;
+        compte[rang] = (compte[rang] || 0) + 1;
+      }
+    });
+    var rangs = Object.keys(compte).map(Number)
+      .filter(function(r) { return compte[r] >= 40; })
+      .sort(function(a, b) { return a - b; });
+    return rangs.map(function(r) {
+      var code = null;
+      for (var k in C.STATUTS) { if (C.STATUTS[k].rang === r) { code = k; break; } }
+      var info = code ? C.STATUTS[code] : null;
+      var nom = info ? info.explication : (C.PHASE_NAMES[C.rangToStep(r)] || '');
+      return { rang: r, label: C.formatSubStep(r) + ' — ' + nom };
+    });
+  }
+
+  function initCohortes(prefectures) {
+    var selBase = document.getElementById('cohorte-base');
+    var selCible = document.getElementById('cohorte-cible');
+    var selPref = document.getElementById('cohorte-prefecture');
+    if (!selBase || !selCible || !selPref) return;
+
+    var toutes = document.createElement('option');
+    toutes.value = '';
+    toutes.textContent = ANEF.t('delais.all_prefectures');
+    selPref.appendChild(toutes);
+    prefectures.forEach(function(p) {
+      var o = document.createElement('option');
+      o.value = p;
+      o.textContent = p;
+      selPref.appendChild(o);
+    });
+
+    function remplirCibles() {
+      var cibles = ciblesPossibles(cohorteBase);
+      var dispo = cibles.map(function(c) { return c.rang; });
+      selCible.innerHTML = '';
+      cibles.forEach(function(c) {
+        var o = document.createElement('option');
+        o.value = String(c.rang);
+        o.textContent = c.label;
+        selCible.appendChild(o);
+      });
+      // Garder le choix de l'utilisateur s'il reste proposé ; sinon 9.1, le cas
+      // qui motivait la demande ; sinon la première cible disponible.
+      if (dispo.indexOf(cohorteCible) === -1) {
+        cohorteCible = dispo.indexOf(901) !== -1 ? 901 : (dispo[0] || 0);
+      }
+      selCible.value = String(cohorteCible);
+    }
+
+    remplirCibles();
+    selBase.addEventListener('change', function() {
+      cohorteBase = selBase.value;
+      remplirCibles();   // le plancher des cibles dépend de l'étape de base
+      renderCohortes();
+    });
+    selCible.addEventListener('change', function() {
+      cohorteCible = Number(selCible.value);
+      renderCohortes();
+    });
+    selPref.addEventListener('change', function() {
+      cohortePrefecture = selPref.value;
+      renderCohortes();
+    });
+  }
+
+  function renderCohortes() {
+    if (!state.grouped) return;
+    var res = D.computeCohortes(state.grouped, state.summaries, {
+      base: cohorteBase,
+      cibleRang: cohorteCible,
+      prefecture: cohortePrefecture || null
+    });
+    renderCohortePhrase(res);
+    renderCohorteChart(res);
+    renderSurvieStats(res);
+    renderSurvieChart(res);
+    renderCohorteTable(res);
+  }
+
+  function renderCohortePhrase(res) {
+    var el = document.getElementById('cohorte-phrase');
+    if (!el) return;
+    if (!res.suffisantEnCours) { el.innerHTML = ''; return; }
+    var intervalle = (res.moisBas === res.moisHaut)
+      ? moisLisible(res.moisBas)
+      : ANEF.t('cohortes.range', { from: moisLisible(res.moisBas), to: moisLisible(res.moisHaut) });
+    // Deux tournures distinctes plutôt qu'un sujet interchangeable : « toutes
+    // préfectures confondues traite » ne s'accorde dans aucune des langues.
+    var cle = 'cohortes.phrase_' + (res.base === 'depot' ? 'depot' : 'entretien')
+            + (res.prefecture ? '' : '_all');
+    el.innerHTML = ANEF.t(cle, {
+      lieu: U.escapeHtml(res.prefecture || ''),
+      intervalle: U.escapeHtml(intervalle),
+      n: res.totalEnCours
+    });
+  }
+
+  function renderCohorteChart(res) {
+    var canvas = document.getElementById('cohorte-chart');
+    var noData = document.getElementById('cohorte-no-data');
+    if (!canvas) return;
+    if (!res.suffisantEnCours) {
+      // `destroy()` AVANT le masquage : Chart.js restaure les styles d'origine
+      // du canvas en se détruisant, et remettait donc `display` à sa valeur
+      // initiale — le graphique vide restait affiché sous le message.
+      CH.destroy('cohorte');
+      canvas.style.display = 'none';
+      noData.style.display = 'block';
+      return;
+    }
+    canvas.style.display = 'block';
+    noData.style.display = 'none';
+
+    var couleur = cssVarLocal('--primary') || '#3b82f6';
+    var config = CH.barConfig(
+      res.enCours.map(function(c) { return moisLisible(c.mois); }),
+      [{
+        label: ANEF.t('cohortes.chart_dossiers'),
+        data: res.enCours.map(function(c) { return c.n; }),
+        backgroundColor: couleur + '99',
+        borderColor: couleur,
+        borderWidth: 1,
+        borderRadius: 4
+      }],
+      { datalabels: false }
+    );
+    // Série unique : une légende ne ferait que répéter le titre.
+    config.options.plugins.legend = { display: false };
+    // Les cohortes anciennes sont rares mais réelles (un dossier resté bloqué
+    // depuis 2023 mérite d'apparaître) : on garde toutes les barres et on
+    // n'allège que les étiquettes, sinon l'axe devient illisible.
+    config.options.scales = config.options.scales || {};
+    config.options.scales.x = config.options.scales.x || {};
+    config.options.scales.x.ticks = Object.assign({}, config.options.scales.x.ticks, {
+      autoSkip: true,
+      maxTicksLimit: canvas.parentElement.getBoundingClientRect().width < 500 ? 6 : 14,
+      maxRotation: 45
+    });
+    config.options.plugins.tooltip = config.options.plugins.tooltip || {};
+    config.options.plugins.tooltip.callbacks = {
+      label: function(item) { return ANEF.tn('cohortes.n_dossiers', item.raw); }
+    };
+    CH.create('cohorte', 'cohorte-chart', config);
+  }
+
+  function renderSurvieStats(res) {
+    function fmt(j) {
+      if (!res.suffisantCourbe) return '—';
+      if (j === null) return ANEF.t('cohortes.not_reached');
+      return U.formatDuration(j);
+    }
+    U.setText('cohorte-q25', fmt(res.q25));
+    U.setText('cohorte-median', fmt(res.mediane));
+    U.setText('cohorte-q75', fmt(res.q75));
+    var note = document.getElementById('cohorte-censure');
+    if (note) {
+      note.textContent = res.total
+        ? ANEF.t('cohortes.censored_note', { total: res.total, sortis: res.nEvenements, attente: res.nCensures })
+        : '';
+    }
+  }
+
+  function renderSurvieChart(res) {
+    var canvas = document.getElementById('survie-chart');
+    var noData = document.getElementById('survie-no-data');
+    if (!canvas) return;
+    if (!res.suffisantCourbe) {
+      CH.destroy('survie');   // cf. renderCohorteChart : destroy avant masquage
+      canvas.style.display = 'none';
+      noData.style.display = 'block';
+      return;
+    }
+    canvas.style.display = 'block';
+    noData.style.display = 'none';
+
+    // L'unité suit le pas choisi par le calcul : semaines pour les étapes
+    // rapides, mois sinon. Sans cela, une étape franchie en un mois n'avait
+    // qu'un ou deux points sur l'axe.
+    var cleDuree = res.pasJours === 7 ? 'cohortes.after_weeks' : 'cohortes.after_months';
+    var cleAxe = res.pasJours === 7 ? 'cohortes.axis_weeks' : 'cohortes.axis_months';
+
+    // Axe des abscisses LINÉAIRE, pas catégoriel : le dernier point tombe sur
+    // la fin réelle de la zone fiable, qui n'est pas un multiple du pas. Sur un
+    // axe catégoriel il aurait été espacé comme les autres, déformant l'échelle
+    // de temps juste là où la courbe devient intéressante.
+    var couleur = cssVarLocal('--primary-light') || '#60a5fa';
+    var config = CH.lineConfig(
+      [],
+      [{
+        label: ANEF.t('cohortes.chart_passed'),
+        data: res.courbe.map(function(p) { return { x: p.jours, y: p.passes }; }),
+        borderColor: couleur,
+        backgroundColor: couleur + '22',
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHitRadius: 14,
+        fill: true,
+        tension: 0
+      }],
+      { ySuffix: ' %' }
+    );
+    config.options.plugins.legend = { display: false };
+    config.options.plugins.tooltip = config.options.plugins.tooltip || {};
+    config.options.plugins.tooltip.callbacks = {
+      title: function(items) {
+        var p = res.courbe[items[0].dataIndex] || {};
+        return ANEF.tn(cleDuree, Math.round(p.jours / res.pasJours));
+      },
+      label: function(item) {
+        return ANEF.t('cohortes.tooltip_passed', {
+          pct: item.raw.y,
+          n: (res.courbe[item.dataIndex] || {}).aRisque
+        });
+      }
+    };
+    config.options.scales.y.max = 100;
+    // Graduations sur des multiples entiers de l'unité, sinon l'axe affiche
+    // « 3,4 mois » entre deux points.
+    var dernier = res.courbe[res.courbe.length - 1].jours || res.pasJours;
+    var cran = res.pasJours * Math.max(1, Math.ceil(dernier / res.pasJours / 10));
+    config.options.scales.x = Object.assign({}, config.options.scales.x, {
+      type: 'linear',
+      min: 0,
+      max: dernier,
+      title: { display: true, text: ANEF.t(cleAxe) },
+      ticks: Object.assign({}, config.options.scales.x.ticks, {
+        stepSize: cran,
+        callback: function(v) { return Math.round(v / res.pasJours); }
+      })
+    });
+    CH.create('survie', 'survie-chart', config);
+  }
+
+  function renderCohorteTable(res) {
+    var tbody = document.getElementById('cohorte-tbody');
+    if (!tbody) return;
+    if (!res.suffisantCourbe) {
+      tbody.innerHTML = '<tr><td colspan="3" class="no-data">' + ANEF.t('delais.no_data') + '</td></tr>';
+      return;
+    }
+    var cleDuree = res.pasJours === 7 ? 'cohortes.after_weeks' : 'cohortes.after_months';
+    tbody.innerHTML = res.courbe.map(function(p) {
+      return '<tr><td>' + U.escapeHtml(ANEF.tn(cleDuree, p.pas)) + '</td>'
+           + '<td>' + p.passes + ' %</td>'
+           + '<td>' + p.aRisque + '</td></tr>';
+    }).join('');
   }
 
   // ─── Duration Bar Chart ──────────────────────────────────

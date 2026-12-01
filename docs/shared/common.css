@@ -3290,3 +3290,27 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: now
   background: currentColor;
   flex: 0 0 auto;
 }
+
+/* ─── Cohortes (page Délais) ──────────────────────────────────────────────
+   Deux sous-blocs dans une même section : un titre intermédiaire plus discret
+   que le <h2> de section, et la phrase de synthèse mise en avant. */
+.cohorte-h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 1.75rem 0 0.25rem;
+}
+.cohorte-phrase {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: 8px;
+  padding: 0.7rem 0.9rem;
+  margin: 0.75rem 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+.cohorte-phrase:empty { display: none; }
+.cohorte-phrase strong { color: var(--primary-light); }
+.cohorte-table { margin-top: 1rem; }
